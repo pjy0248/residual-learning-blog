@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An interactive exploration of depth, degradation, and residual learning.">
+  <title>Why can adding more layers make a neural network worse?</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="model.js"></script>
+  <script defer src="script.js"></script>
+</head>
+<body>
+<header class="masthead">
+  <div class="mast-inner"><span>Principles of Deep Learning</span><span>POSTECH · Fall 2026</span></div>
+</header>
+<main>
+  <header class="hero">
+    <div class="eyebrow">An interactive essay</div>
+    <h1>Why can adding more layers make a neural network worse?</h1>
+    <p class="subtitle">If a deeper neural network can represent everything a shallower network can, why does it sometimes perform worse?</p>
+    <div class="byline">Jaeyoung Park · CSED490M</div>
+    <div class="hero-rule"></div>
+  </header>
+  <div class="layout">
+    <nav class="toc" aria-label="Contents">
+      <a href="#paradox">The paradox of depth</a>
+      <a href="#problem">Why depth is a problem</a>
+      <a href="#change">Learning the change</a>
+      <a href="#experiment">The experiment</a>
+      <a href="#gradients">A highway for gradients</a>
+      <a href="#conclusion">Conclusion</a>
+    </nav>
+    <article>
+      <section id="paradox">
+        <h2>The Paradox of Depth</h2>
+        <p>Take a trained network computing <i>g</i>(<i>x</i>). Insert layers that copy their inputs. Its output remains unchanged. If the architecture permits these identity mappings and retains the original layers, every solution available to the shallower model remains available to the deeper one. Its theoretical minimum training loss cannot be higher.</p>
+        <figure class="interactive">
+          <div class="figure-head"><h3>Add identity layers</h3><span class="tag">Exact construction</span></div>
+          <div class="controls two"><label>Extra layers <output id="extra-val">3</output><input type="range" id="extra" min="0" max="8" value="3"></label><label>Input x <output id="input-val">1.0</output><input type="range" id="identity-input" min="-2" max="2" step=".1" value="1"></label></div>
+          <div id="identity-flow" class="flow" aria-live="polite"></div>
+          <div id="identity-result" class="result"></div>
+          <figcaption>The original network is represented by g(x) = 2x + 1. Every extra layer is exactly the identity.</figcaption>
+        </figure>
+        <p>Yet He et al. trained an 18-layer and a 34-layer plain network from scratch. Adding depth increased error, including on the training set itself. The residual architectures, by contrast, benefited from depth in this experiment.</p>
+        <figure class="evidence">
+          <h3>ImageNet validation Top-1 error (%)</h3>
+          <div class="evidence-grid">
+            <div><strong class="plain">Plain network</strong><div class="bar-row"><span>18 layers</span><div class="bar-track"><i class="bar plain-bg" style="width:87.3125%"></i></div><b>27.94</b></div><div class="bar-row"><span>34 layers</span><div class="bar-track"><i class="bar plain-bg" style="width:89.1875%"></i></div><b>28.54</b></div><small class="plain">+0.60 percentage points</small></div>
+            <div><strong class="residual">Residual network</strong><div class="bar-row"><span>18 layers</span><div class="bar-track"><i class="bar residual-bg" style="width:87.125%"></i></div><b>27.88</b></div><div class="bar-row"><span>34 layers</span><div class="bar-track"><i class="bar residual-bg" style="width:78.21875%"></i></div><b>25.03</b></div><small class="residual">−2.85 percentage points</small></div>
+          </div>
+          <figcaption>He et al. (2016), Table 2, 10-crop testing; bars start at zero and share a 32% scale. Lower is better. Figure 4 separately shows the training-error gap.</figcaption>
+        </figure>
+        <blockquote>Having a better solution and being able to find it are two different things.</blockquote>
+      </section>
+      <section id="problem">
+        <h2>Why Is Depth a Problem?</h2>
+        <p><strong>Overfitting</strong> means a model fits its training data well but generalizes poorly. <strong>Vanishing gradients</strong> describe weak signals reaching early layers during backpropagation: repeated multiplication by small Jacobians can make parameter updates tiny. <strong>Degradation</strong> is the observation that a deeper model can exhibit higher training error than a shallower one despite having access to its solutions.</p>
+        <p>This increase in training error distinguishes degradation from overfitting. He et al. used careful weight initialization and batch normalization, and reported healthy backward gradient norms. Therefore vanishing gradients alone were not a sufficient explanation for their observation.</p>
+        <p>They hypothesized that a stack of nonlinear transformations might struggle to learn an identity mapping, even when an identity would be sufficient. This is an optimization hypothesis, not a universal cause or proof that deeper models must train worse. Can changing the way the solution is represented make learning it easier?</p>
+      </section>
+      <section id="change">
+        <h2>Learning the Map vs. Learning the Change</h2>
+        <p>A plain block attempts to represent the desired map directly. A residual block instead adds the input to a trainable branch. If the desired mapping is <i>H</i>, the branch learns the difference between the desired output and its input.</p>
+        <div class="equation-grid">
+          <div class="equation-card"><span class="plain">Plain block</span><div class="block-diagram"><span>x</span><i>↓</i><b class="plain-bg">H(x)</b><i>↓</i><span>y</span></div><div class="math">y = H(x)</div></div>
+          <div class="equation-card"><span class="residual">Residual block</span><div class="block-diagram skip"><span>x</span><i>↓</i><b class="residual-bg">F(x)</b><i>↓</i><span class="plus">+</span><span>y</span><span class="skip-line" aria-hidden="true"><em>x</em></span></div><div class="math">y = x + F(x)</div></div>
+        </div>
+        <div class="math standalone">F(x) = H(x) − x</div>
+        <p>For an identity target, the plain block must learn <i>H</i>(<i>x</i>) = <i>x</i>. The residual branch needs only <i>F</i>(<i>x</i>) = 0. Zero final linear weights and bias achieve this exactly.</p>
+        <figure class="interactive">
+          <div class="figure-head"><h3>What must the branch learn?</h3></div>
+          <div class="controls two"><label>Target<select id="map-kind"><option value="near">x + α sin(x)</option><option value="zero">Zero: H(x) = 0</option></select></label><label>α <output id="alpha-val">0.50</output><input id="alpha" type="range" min="0" max="2" step=".05" value=".5"></label></div>
+          <div class="legend"><span class="key target">Identity x</span><span class="key plain">Target H(x)</span><span class="key residual">Residual H(x) − x</span></div>
+          <canvas id="map-chart" class="chart" role="img" aria-label="Identity, target, and residual functions"></canvas>
+          <figcaption id="map-caption"></figcaption>
+        </figure>
+        <p>Near identity, the needed change may be small. For zero, the plain solution is constant; the residual branch must cancel its input. Subtracting identity does not guarantee simplicity.</p>
+      </section>
+      <section id="experiment">
+        <h2>Does Residual Learning Actually Help?</h2>
+        <p>Let's test the shortcut in a controlled toy experiment on [−2, 2]. Each block contains the same affine–tanh–affine branch; only the residual model adds its input. All three train on the same 64 equally spaced samples with mean squared error, full-batch Adam, and the same learning rate. Corresponding branches start from identical seeded weights; the shallow model uses the first two blocks.</p>
+        <figure class="interactive playground">
+          <div class="figure-head"><h3>Function learning playground</h3><span class="tag">Live training</span></div>
+          <div class="controls setup">
+            <label>Deep blocks <output id="depth-val">8</output><input id="depth" type="range" min="2" max="16" value="8"></label>
+            <label>Target function<select id="train-target"><option value="identity">Identity: x</option><option value="near">Near-identity: x + 0.2 sin(x)</option><option value="sine">Nonlinear: sin(x)</option><option value="zero">Zero: 0</option></select></label>
+            <label>Learning rate<select id="lr"><option value=".001">0.001</option><option value=".003">0.003</option><option value=".01" selected>0.010</option><option value=".03">0.030</option><option value=".1">0.100</option></select></label>
+            <label>Random seed<input id="seed" type="number" min="0" max="4294967295" step="1" value="42"></label>
+          </div>
+          <div class="actions"><button id="start" type="button">Start training</button><button id="pause" type="button" disabled>Pause</button><button id="reset" type="button">Reset</button><span id="status" role="status">Ready · step 0 / 600</span></div>
+          <div class="metrics">
+            <div class="metric shallow"><span>Shallow plain · 2 blocks</span><strong id="loss-shallow">—</strong></div>
+            <div class="metric plain"><span>Deep plain</span><strong id="loss-plain">—</strong></div>
+            <div class="metric residual"><span>Deep residual</span><strong id="loss-residual">—</strong></div>
+          </div>
+          <div class="legend"><span class="key target">Target</span><span class="key shallow">Shallow plain</span><span class="key plain">Deep plain</span><span class="key residual">Deep residual</span></div>
+          <div class="plots"><div><h4>Predictions</h4><canvas id="prediction-chart" class="chart" role="img" aria-label="Model predictions and target function"></canvas></div><div><h4>Training loss (log scale)</h4><canvas id="loss-chart" class="chart" role="img" aria-label="Training mean squared error versus step"></canvas></div></div>
+          <div class="gradient-panel"><h4>Branch parameter gradient norms (log scale)</h4><canvas id="norm-chart" class="chart norm-chart" role="img" aria-label="Gradient L2 norm per block"></canvas><p class="micro">Computed at the current model weights, before the next update. Block 1 is nearest the input. Exact zero is shown at the plot floor.</p></div>
+          <p id="observation" class="result" aria-live="polite"></p>
+          <figcaption>600 updates maximum per run. Changing a setting resets all models. Loss is measured on the training grid; prediction lines are evaluated on a denser grid. No data is simulated or fetched.</figcaption>
+        </figure>
+        <p>Start with identity, then increase depth. Does the deep plain network improve, stagnate, or fall behind its shallow counterpart? Inspect the early-block gradient norms, but remember that gradient magnitude is not itself a measure of convergence. Compare residual and plain models at the same step, then repeat with a different seed. Finally, try zero and sine: does the shortcut still help when the target is not near identity?</p>
+        <p>In a Node.js run (eight blocks, seed 42, learning rate 0.01, 600 steps), identity MSE was 0.000665 for deep plain and 0.00000972 for deep residual. With sine, deep plain reached 0.000720 and deep residual 0.00271. At depth two, both plain models should match exactly. Results may vary with seeds, learning rate, and numerical precision. Scalar tanh bottlenecks only approximate identity on bounded intervals; there is no batch normalization. This is not an ImageNet reproduction, and one run establishes neither degradation nor generalization.</p>
+      </section>
+      <section id="gradients">
+        <h2>A Highway for Gradients</h2>
+        <p>Differentiate each block with respect to its input. For the same branch <i>F</i>, the Jacobians are</p>
+        <div class="equation-grid compact"><div class="equation-card"><span class="plain">Plain</span><div class="math">J = ∂F(x)/∂x</div></div><div class="equation-card"><span class="residual">Residual</span><div class="math">J = I + ∂F(x)/∂x</div></div></div>
+        <p>The identity term gives a direct route for gradients. For a scalar branch with constant derivative <i>d</i>, backpropagating a unit gradient through <i>k</i> blocks yields <i>d</i><sup>k</sup> for a plain chain and (1 + <i>d</i>)<sup>k</sup> for a residual chain.</p>
+        <figure class="interactive">
+          <div class="figure-head"><h3>Trace a unit gradient backward</h3><span class="tag">Scalar illustration</span></div>
+          <div class="controls two"><label>Blocks <output id="grad-depth-val">8</output><input id="grad-depth" type="range" min="1" max="16" value="8"></label><label>Branch derivative d <output id="derivative-val">0.10</output><input id="derivative" type="range" min="-2" max="2" step=".05" value=".1"></label></div>
+          <div class="legend"><span class="key plain">Plain |d|ᵏ</span><span class="key residual">Residual |1 + d|ᵏ</span></div>
+          <canvas id="gradient-chart" class="chart" role="img" aria-label="Gradient magnitude across blocks"></canvas>
+          <p id="gradient-result" class="result"></p>
+          <figcaption>Log magnitude; sign is omitted in the graph but retained in the final values. Zero is plotted at the floor.</figcaption>
+        </figure>
+        <p>Try <i>d</i> = 0.1, −1, and 1. The shortcut can preserve a signal, cancel it, or cause amplification. In real networks Jacobians vary by input and layer, and their matrix products can still be poorly conditioned. Residual connections do not guarantee stable gradients.</p>
+      </section>
+      <section id="conclusion">
+        <h2>Conclusion</h2>
+        <p><strong>Expressivity is not trainability.</strong> Having the shallow solution inside a larger model's function class does not mean optimization will discover it.</p>
+        <p><strong>Learning nothing can be surprisingly difficult.</strong> Extra layers may need to act like identity, and a randomly initialized plain stack may struggle to do so.</p>
+        <p><strong>Residual connections change the optimization problem.</strong> They make identity available through a direct path and allow branches to focus on changes. The lesson is not simply to build deeper networks, but to design architectures that make useful solutions easier to reach.</p>
+        <aside class="ai-note"><strong>AI use and verification.</strong> AI assisted with drafting, implementation, and tests. All curves use explicit forward and backward computations. Test contrasting settings before drawing conclusions.</aside>
+      </section>
+      <section id="references" class="references">
+        <h2>References</h2>
+        <ol>
+          <li>He, K., Zhang, X., Ren, S., &amp; Sun, J. (2016). <a href="https://openaccess.thecvf.com/content_cvpr_2016/papers/He_Deep_Residual_Learning_CVPR_2016_paper.pdf">Deep Residual Learning for Image Recognition</a>. CVPR, pp. 770–778. See Sections 1, 3.1, 4.1, Figure 4, and Table 2.</li>
+          <li>Lee, N. (2026). <cite>Principles of Deep Learning: Residual networks</cite>. POSTECH, Fall 2026, slides 3–5 (course-provided lecture material).</li>
+          <li>Kingma, D. P., &amp; Ba, J. (2015). <a href="https://arxiv.org/abs/1412.6980">Adam: A Method for Stochastic Optimization</a>. ICLR.</li>
+        </ol>
+      </section>
+    </article>
+  </div>
+</main>
+<footer>Jaeyoung Park · Principles of Deep Learning</footer>
+</body>
+</html>
+
